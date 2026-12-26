@@ -19,6 +19,7 @@ import { GuardError, Journal, limits } from './journal.js';
 import { fetchMarket, readMarkets } from './market.js';
 import {
   cancel,
+  confirmedClosed,
   credentials,
   notice,
   request,
@@ -93,6 +94,13 @@ export class Scheduler {
   constructor(options: Options = {}) {
     if (options.live && options.fixture)
       throw new GuardError('Fixture mode cannot enable live orders');
+    if (
+      options.live &&
+      (options.journalPath === '' ||
+        options.journalPath === ':memory:' ||
+        options.journalPath?.startsWith('file:'))
+    )
+      throw new GuardError('Live mode requires a persistent journal path');
     this.#options = { ...options };
   }
   get #journal() {
@@ -320,9 +328,16 @@ export class Scheduler {
         /* Keep the order open on transport failure. */
       }
       // Some venues acknowledge only receipt of the cancellation.
-      const closed =
+      let closed =
         acknowledged &&
         !['bybit', 'htx', 'okx', 'bitget', 'coinbase'].includes(o.venue);
+      if (!closed)
+        closed = await confirmedClosed(
+          o.venue,
+          o.symbol,
+          o.orderId,
+          auth,
+        ).catch(() => false);
       this.#journal.finish(o.ref, closed);
       results.push({ ref: o.ref, acknowledged, closed });
     }

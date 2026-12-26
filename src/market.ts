@@ -17,6 +17,7 @@ import {
   type Snapshot,
 } from './domain.js';
 
+export const network = { timeout: 10000, maxRedirects: 0 };
 type Numeric = number | string;
 function candle(time: Numeric, price: Numeric, volume: Numeric): Candle {
   return { time: Number(time), price: Number(price), volume: Number(volume) };
@@ -53,7 +54,7 @@ export async function fetchMarket(
   }
   switch (venue) {
     case 'gateio': {
-      const c = new Gate(),
+      const c = new Gate({}, network),
         currency_pair = symbol;
       const [b, t, k] = await Promise.all([
         c.getSpotOrderBook({ currency_pair, limit: 20 }),
@@ -68,7 +69,7 @@ export async function fetchMarket(
       );
     }
     case 'kucoin': {
-      const c = new Kucoin();
+      const c = new Kucoin({}, network);
       const [b, t, k] = await Promise.all([
         c.getOrderBookLevel20({ symbol }),
         c.getTicker({ symbol }),
@@ -82,7 +83,7 @@ export async function fetchMarket(
       );
     }
     case 'coinbase': {
-      const c = new Coinbase(),
+      const c = new Coinbase({}, network),
         product_id = symbol;
       const [b, t, k] = await Promise.all([
         c.getPublicProductBook({ product_id, limit: 20 }),
@@ -106,7 +107,7 @@ export async function fetchMarket(
       );
     }
     case 'hyperliquid': {
-      const c = new Hyperliquid(),
+      const c = new Hyperliquid({}, network),
         coin = symbol;
       const [b, t, k] = await Promise.all([
         c.getOrderBook({ coin }),
@@ -127,7 +128,7 @@ export async function fetchMarket(
       );
     }
     case 'kraken': {
-      const c = new Kraken(),
+      const c = new Kraken({}, network),
         pair = symbol;
       const [b, t, k] = await Promise.all([
         c.getOrderBook({ pair, count: 20 }),
@@ -144,7 +145,7 @@ export async function fetchMarket(
       );
     }
     case 'htx': {
-      const c = new Htx();
+      const c = new Htx({}, network);
       const [b, t, k] = await Promise.all([
         c.getMarketDepth({ symbol, type: 'step0', depth: 20 }),
         c.getTicker({ symbol }),
@@ -158,7 +159,7 @@ export async function fetchMarket(
       );
     }
     case 'binance': {
-      const c = new Binance({ disableTimeSync: true });
+      const c = new Binance({ disableTimeSync: true }, network);
       const [b, t, k] = await Promise.all([
         c.getOrderBook({ symbol, limit: 20 }),
         c.getSymbolPriceTicker({ symbol }),
@@ -172,7 +173,7 @@ export async function fetchMarket(
       );
     }
     case 'bybit': {
-      const c = new Bybit(),
+      const c = new Bybit({}, network),
         category = 'spot';
       const [b, t, k] = await Promise.all([
         c.getOrderbook({ category, symbol, limit: 20 }),
@@ -187,7 +188,7 @@ export async function fetchMarket(
       );
     }
     case 'okx': {
-      const c = new Okx(),
+      const c = new Okx({}, network),
         instId = symbol;
       const [b, t, k] = await Promise.all([
         c.getOrderBook({ instId, sz: '20' }),
@@ -197,7 +198,7 @@ export async function fetchMarket(
       return result(b[0].bids, b[0].asks, t[0].last, k.map(standard));
     }
     case 'bitget': {
-      const c = new Bitget();
+      const c = new Bitget({}, network);
       const [b, t, k] = await Promise.all([
         c.getSpotOrderBookDepth({ symbol, limit: '20' }),
         c.getSpotTicker({ symbol }),

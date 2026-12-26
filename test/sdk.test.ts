@@ -142,3 +142,26 @@ for (const v of venues)
     }
     nock.cleanAll();
   });
+test('asynchronous cancellation only releases an order on matching terminal status', async () => {
+  const { cancel, confirmedClosed } = await import('../src/orders.js');
+  const api = nock(/https?:\/\/.*/);
+  const auth = temporaryAuth('bybit');
+  api.post(/cancel/).reply(200, { retCode: 0, result: { orderId } });
+  assert.ok(await cancel('bybit', 'BTCUSDT', orderId, auth));
+  for (const [id, status, expected] of [
+    ['123', 'New', false],
+    ['456', 'Cancelled', false],
+    ['123', 'Filled', true],
+  ] as const) {
+    api
+      .get(/history/)
+      .reply(200, {
+        retCode: 0,
+        result: { list: [{ orderId: id, orderStatus: status }] },
+      });
+    assert.equal(
+      await confirmedClosed('bybit', 'BTCUSDT', orderId, auth),
+      expected,
+    );
+  }
+});
