@@ -159,3 +159,22 @@ test('gates, immutable payloads, durable ownership and confirmed cancellation', 
   assert.deepEqual((await resumed.cancel()).orders, []);
   resumed.close();
 });
+test('benchmarks individual slices and the full day with appropriate candle widths', async () => {
+  const app = new Scheduler({ fixture: true });
+  const { scheduleId } = await app.build({
+    ...input,
+    durationMinutes: 1440,
+    slices: 24,
+  });
+  const whole = await app.benchmark({ scheduleId });
+  assert.equal(whole.candleMinutes, 60);
+  assert.equal(whole.firstCandle, whole.intervalStart);
+  const slice = await app.benchmark({ scheduleId, sliceIndex: 7 });
+  assert.equal(slice.intervalEnd - slice.intervalStart, 3600000);
+  assert.ok(slice.quantity < whole.quantity);
+  assert.ok(slice.estimatedSpreadUsd > 0);
+  await assert.rejects(
+    app.benchmark({ scheduleId, sliceIndex: 24 }),
+    /Unknown slice/,
+  );
+});

@@ -40,6 +40,7 @@ export const buildSchema = scheduleSchema.extend({
 });
 export const benchmarkSchema = z.strictObject({
   scheduleId: id,
+  sliceIndex: z.int().min(0).max(39).optional(),
   fills: z.array(fillSchema).min(1).max(2000).optional(),
 });
 export const planSchema = z.strictObject({
@@ -157,32 +158,61 @@ export class Scheduler {
     return entry;
   }
   async benchmark(input: z.input<typeof benchmarkSchema>) {
-    const { scheduleId, fills } = benchmarkSchema.parse(input);
+    const { scheduleId, fills, sliceIndex } = benchmarkSchema.parse(input);
     const { schedule: s, fixture: simulated } = this.#get(scheduleId);
-    const end = simulated ? s.endTime : Math.min(Date.now(), s.endTime);
+    if (sliceIndex !== undefined && !s.slices[sliceIndex])
+      throw new GuardError('Unknown slice');
+    const slices = sliceIndex === undefined ? s.slices : [s.slices[sliceIndex]];
+    const start = slices[0].dueAt;
+    const stop =
+      sliceIndex === undefined
+        ? s.endTime
+        : (s.slices[sliceIndex + 1]?.dueAt ?? s.endTime);
+    const now = simulated ? stop : Date.now();
+    const end = Math.min(now, stop);
+    if (end <= start)
+      throw new GuardError('Benchmark interval has not started');
+    // Keep the entire interval within the trailing 60 bars, including the
+    // partially overlapping bars on either side.
+    const minutes = ([1, 5, 15, 60] as const).find(
+      (m) => now - start <= 59 * m * 60000,
+    );
+    if (!minutes) throw new GuardError('Interval outside candle history');
+    const width = minutes * 60000;
     const { snapshots, failed } = await readMarkets(
       s.markets.map((m) => m.venue),
       s.symbol,
-      simulated ? async (v) => fixture(v, end) : fetchMarket,
+      async (v) => {
+        if (!simulated) return fetchMarket(v, s.symbol, now, minutes);
+        const market = fixture(v, now);
+        market.candles = market.candles.map((c) => ({
+          ...c,
+          time: now - (now - c.time) * minutes,
+          volume: c.volume * minutes,
+        }));
+        return market;
+      },
     );
-    const start = Math.floor(s.startTime / 60000) * 60000;
     const candles = snapshots.flatMap((m) =>
-      m.candles.filter((c) => c.time >= start && c.time < end),
+      m.candles.filter((c) => c.time + width > start && c.time < end),
     );
-    if (end <= s.startTime || !candles.length)
-      throw new GuardError(
-        'No interval candles available in the trailing hour',
-      );
+    if (!candles.length) throw new GuardError('No interval candles available');
     const metrics = benchmark(
       s.side,
       s.arrivalMid,
-      fills ?? s.slices.flatMap((slice) => slice.orders),
+      fills ?? slices.flatMap((slice) => slice.orders),
       candles,
     );
     return {
       fixture: simulated,
       failed,
       kind: fills ? 'realized' : 'expected',
+      candleMinutes: minutes,
+      intervalStart: start,
+      intervalEnd: end,
+      estimatedSpreadUsd: slices
+        .flatMap((slice) => slice.orders)
+        .reduce((sum, o) => sum + o.spreadUsd, 0),
       firstCandle: Math.min(...candles.map((c) => c.time)),
       lastCandle: Math.max(...candles.map((c) => c.time)),
       ...metrics,

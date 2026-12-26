@@ -30,10 +30,20 @@ export async function fetchMarket(
   venue: Venue,
   asset: string,
   now = Date.now(),
+  minutes: 1 | 5 | 15 | 60 = 1,
 ): Promise<Snapshot> {
   const symbol = instrument(venue, asset);
   const end = Math.floor(now / 1000),
-    start = end - 3600;
+    start = end - 3600 * minutes;
+  const interval = minutes === 60 ? ('1h' as const) : (`${minutes}m` as const);
+  const granularity =
+    minutes === 60 ? ('1h' as const) : (`${minutes}min` as const);
+  const bars = {
+    1: 'ONE_MINUTE',
+    5: 'FIVE_MINUTE',
+    15: 'FIFTEEN_MINUTE',
+    60: 'ONE_HOUR',
+  } as const;
   function result(
     bids: Numeric[][],
     asks: Numeric[][],
@@ -59,7 +69,7 @@ export async function fetchMarket(
       const [b, t, k] = await Promise.all([
         c.getSpotOrderBook({ currency_pair, limit: 20 }),
         c.getSpotTicker({ currency_pair }),
-        c.getSpotCandles({ currency_pair, interval: '1m', limit: 60 }),
+        c.getSpotCandles({ currency_pair, interval, limit: 60 }),
       ]);
       return result(
         b.bids,
@@ -73,7 +83,12 @@ export async function fetchMarket(
       const [b, t, k] = await Promise.all([
         c.getOrderBookLevel20({ symbol }),
         c.getTicker({ symbol }),
-        c.getKlines({ symbol, type: '1min', startAt: start, endAt: end }),
+        c.getKlines({
+          symbol,
+          type: minutes === 60 ? '1hour' : `${minutes}min`,
+          startAt: start,
+          endAt: end,
+        }),
       ]);
       return result(
         b.data.bids,
@@ -92,7 +107,7 @@ export async function fetchMarket(
           product_id,
           start: String(start),
           end: String(end),
-          granularity: 'ONE_MINUTE',
+          granularity: bars[minutes],
         }),
       ]);
       const pair = ({ price, size }: { price: string; size: string }) => [
@@ -114,7 +129,7 @@ export async function fetchMarket(
         c.getAllMids(),
         c.getCandles({
           coin,
-          interval: '1m',
+          interval,
           startTime: start * 1000,
           endTime: now,
         }),
@@ -133,7 +148,7 @@ export async function fetchMarket(
       const [b, t, k] = await Promise.all([
         c.getOrderBook({ pair, count: 20 }),
         c.getTicker({ pair }),
-        c.getCandles({ pair, interval: 1, since: start }),
+        c.getCandles({ pair, interval: minutes, since: start }),
       ]);
       const book = Object.values(b.result)[0],
         rows = Object.values(k.result).find(Array.isArray)!;
@@ -149,7 +164,7 @@ export async function fetchMarket(
       const [b, t, k] = await Promise.all([
         c.getMarketDepth({ symbol, type: 'step0', depth: 20 }),
         c.getTicker({ symbol }),
-        c.getKlines({ symbol, period: '1min', size: 60 }),
+        c.getKlines({ symbol, period: `${minutes}min`, size: 60 }),
       ]);
       return result(
         b.tick.bids,
@@ -163,7 +178,7 @@ export async function fetchMarket(
       const [b, t, k] = await Promise.all([
         c.getOrderBook({ symbol, limit: 20 }),
         c.getSymbolPriceTicker({ symbol }),
-        c.getKlines({ symbol, interval: '1m', limit: 60 }),
+        c.getKlines({ symbol, interval, limit: 60 }),
       ]);
       return result(
         b.bids,
@@ -178,7 +193,7 @@ export async function fetchMarket(
       const [b, t, k] = await Promise.all([
         c.getOrderbook({ category, symbol, limit: 20 }),
         c.getTickers({ category, symbol }),
-        c.getKline({ category, symbol, interval: '1', limit: 60 }),
+        c.getKline({ category, symbol, interval: `${minutes}`, limit: 60 }),
       ]);
       return result(
         b.result.b,
@@ -193,7 +208,11 @@ export async function fetchMarket(
       const [b, t, k] = await Promise.all([
         c.getOrderBook({ instId, sz: '20' }),
         c.getTicker({ instId }),
-        c.getCandles({ instId, bar: '1m', limit: '60' }),
+        c.getCandles({
+          instId,
+          bar: minutes === 60 ? '1H' : interval,
+          limit: '60',
+        }),
       ]);
       return result(b[0].bids, b[0].asks, t[0].last, k.map(standard));
     }
@@ -202,7 +221,7 @@ export async function fetchMarket(
       const [b, t, k] = await Promise.all([
         c.getSpotOrderBookDepth({ symbol, limit: '20' }),
         c.getSpotTicker({ symbol }),
-        c.getSpotCandles({ symbol, granularity: '1min', limit: '60' }),
+        c.getSpotCandles({ symbol, granularity, limit: '60' }),
       ]);
       return result(
         b.data.bids,

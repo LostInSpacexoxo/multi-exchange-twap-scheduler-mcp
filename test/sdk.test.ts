@@ -153,12 +153,10 @@ test('asynchronous cancellation only releases an order on matching terminal stat
     ['456', 'Cancelled', false],
     ['123', 'Filled', true],
   ] as const) {
-    api
-      .get(/history/)
-      .reply(200, {
-        retCode: 0,
-        result: { list: [{ orderId: id, orderStatus: status }] },
-      });
+    api.get(/history/).reply(200, {
+      retCode: 0,
+      result: { list: [{ orderId: id, orderStatus: status }] },
+    });
     assert.equal(
       await confirmedClosed('bybit', 'BTCUSDT', orderId, auth),
       expected,
