@@ -148,6 +148,8 @@ test('gates, immutable payloads, durable ownership and confirmed cancellation', 
     /Unknown/,
   );
   const preview = await resumed.cancel();
+  const isolated = new Scheduler({ fixture: true, journalPath: path });
+  assert.deepEqual((await isolated.cancel()).orders, []);
   assert.equal(preview.orders?.[0].orderId, '123');
   const confirm = { refs: [plan.ref], confirmLive: true };
   const previous = process.env.BINANCE_API_KEY;
@@ -177,4 +179,55 @@ test('benchmarks individual slices and the full day with appropriate candle widt
     app.benchmark({ scheduleId, sliceIndex: 24 }),
     /Unknown slice/,
   );
+});
+
+test('fixture mode ignores the live journal and account identifiers', async () => {
+  const app = new Scheduler({
+    fixture: true,
+    journalPath: ':memory:',
+  });
+  assert.deepEqual((await app.cancel()).orders, []);
+  const { scheduleId } = await app.build({ ...input, exchanges: ['htx'] });
+  const { request } = app.plan({ ...slice, venue: 'htx', scheduleId });
+  assert.equal(request.payload['account-id'], '<HTX_ACCOUNT_ID>');
+  assert.throws(
+    () => new Scheduler({ live: 'false' as unknown as boolean }),
+    /boolean/,
+  );
+  assert.throws(
+    () => new Scheduler({ live: true, journalPath: ':memory:' }),
+    /persistent/,
+  );
+});
+test('unconfirmed submission blocks another plan for the same slice', async (ctx) => {
+  const app = new Scheduler({ live: true, journalPath: database(ctx) });
+  nock.disableNetConnect();
+  const env = { ...process.env };
+  ctx.after(() => {
+    app.close();
+    process.env = env;
+    nock.cleanAll();
+    nock.enableNetConnect();
+  });
+  process.env.BINANCE_API_KEY = randomUUID();
+  process.env.BINANCE_API_SECRET = randomUUID();
+  const api = nock(/https?:\/\/.*/).persist();
+  api.get(/depth/).reply(200, { bids: [[99.9, 10]], asks: [[100.1, 10]] });
+  api.get(/ticker/).reply(200, { price: '100' });
+  api.get(/klines/).reply(200, [[Date.now(), 0, 0, 0, '100', '10']]);
+  let sends = 0;
+  api.post(/order/).reply(() => {
+    sends++;
+    return [200, {}];
+  });
+  const { scheduleId } = await app.build(input);
+  const send = () =>
+    app.execute({
+      planId: app.plan({ scheduleId, ...slice }).planId,
+      confirmLive: true,
+    });
+  await assert.rejects(send(), /Reservation retained/);
+  await assert.rejects(send(), /already reserved/);
+  assert.equal(sends, 1);
+  assert.deepEqual((await app.cancel()).orders, []);
 });

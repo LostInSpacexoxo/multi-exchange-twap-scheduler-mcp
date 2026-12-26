@@ -93,6 +93,8 @@ export class Scheduler {
   readonly #options: Options;
   #db?: Journal;
   constructor(options: Options = {}) {
+    if (options.live !== undefined && typeof options.live !== 'boolean')
+      throw new GuardError('Live opt-in must be a boolean');
     if (options.live && options.fixture)
       throw new GuardError('Fixture mode cannot enable live orders');
     if (
@@ -262,7 +264,7 @@ export class Scheduler {
         s.side,
         price.toFixed(),
         size.toFixed(),
-        process.env.HTX_ACCOUNT_ID,
+        fixture ? undefined : process.env.HTX_ACCOUNT_ID,
       ),
     };
     remember(this.#plans, plan.planId, plan);
@@ -329,9 +331,9 @@ export class Scheduler {
       throw new GuardError('Live mode is disabled');
     if (confirmLive && !refs)
       throw new GuardError('Confirm specific journal references');
-    const owned = this.#journal
-      .owned()
-      .filter((o) => !refs || refs.includes(o.ref));
+    const owned = this.#options.fixture
+      ? []
+      : this.#journal.owned().filter((o) => !refs || refs.includes(o.ref));
     if (refs && new Set(refs).size !== owned.length)
       throw new GuardError('Unknown owned order');
     if (!confirmLive)
@@ -344,11 +346,14 @@ export class Scheduler {
           orderId,
         })),
       };
-    const results = [];
-    for (const o of owned) {
+    const checked = owned.map((o) => {
       const auth = this.#auth(o.venue);
       if (o.account !== account(o.venue, auth.apiKey))
         throw new GuardError('Account changed');
+      return { o, auth };
+    });
+    const results = [];
+    for (const { o, auth } of checked) {
       if (!this.#journal.claim(o.ref))
         throw new GuardError('Order already claimed');
       let acknowledged = false;

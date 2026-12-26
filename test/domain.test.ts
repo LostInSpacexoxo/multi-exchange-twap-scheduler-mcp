@@ -97,3 +97,24 @@ test('isolates bad data and request errors without exposing SDK errors', async (
   assert.equal(markets.snapshots.length, 1);
   assert.equal(JSON.stringify(markets).includes('private details'), false);
 });
+test('rejects invalid quantities, unsorted books and zero market volume', () => {
+  assert.throws(() =>
+    benchmark(
+      'buy',
+      100,
+      [
+        { price: 100, quantity: -1 },
+        { price: 100, quantity: 2 },
+      ],
+      books[0].candles,
+    ),
+  );
+  assert.throws(() =>
+    buildSchedule(input, [{ ...books[0], asks: [...books[0].asks].reverse() }]),
+  );
+  assert.throws(() =>
+    buildSchedule(input, [
+      { ...books[0], candles: [{ time: now, price: 100, volume: 0 }] },
+    ]),
+  );
+});

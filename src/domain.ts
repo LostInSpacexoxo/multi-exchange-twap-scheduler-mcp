@@ -96,10 +96,13 @@ export function validateSnapshot(s: Snapshot) {
     s.ticker <= 0 ||
     !s.bids.length ||
     !s.asks.length ||
-    !s.candles.length ||
+    !s.candles.some((c) => c.volume > 0) ||
     [...s.bids, ...s.asks].some(
       ([p, q]) => !(p > 0 && q > 0 && Number.isFinite(p * q)),
     ) ||
+    s.bids.some(([price], i) => i > 0 && price > s.bids[i - 1][0]) ||
+    s.asks.some(([price], i) => i > 0 && price < s.asks[i - 1][0]) ||
+    s.candles.some((c, i) => i > 0 && c.time <= s.candles[i - 1].time) ||
     s.bids[0][0] >= s.asks[0][0] ||
     s.candles.some(
       (c) =>
@@ -122,6 +125,16 @@ export function benchmark(
   fills: Fill[],
   candles: Candle[],
 ) {
+  sideSchema.parse(side);
+  z.array(fillSchema.strip()).parse(fills);
+  if (
+    !Number.isFinite(arrival) ||
+    candles.some(
+      (c) =>
+        !(c.price > 0 && c.volume >= 0 && Number.isFinite(c.price * c.volume)),
+    )
+  )
+    throw new Error('Invalid benchmark data');
   const volume = sum(candles.map((c) => c.volume)),
     quantity = sum(fills.map((f) => f.quantity));
   if (!(quantity > 0 && arrival > 0 && volume > 0))
